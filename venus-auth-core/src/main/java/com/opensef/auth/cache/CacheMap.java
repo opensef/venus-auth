@@ -2,13 +2,21 @@ package com.opensef.auth.cache;
 
 import com.opensef.auth.constant.AuthConstant;
 
+import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 public class CacheMap<K, V> {
+
+    private static final ScheduledExecutorService EXPIRE_CHECK_EXECUTOR = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "venus-auth-cache-expire-check");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private final Map<K, CacheData> DATA_MAP = new ConcurrentHashMap<>();
 
@@ -128,9 +136,15 @@ public class CacheMap<K, V> {
      * 移除过期数据定时任务
      */
     private void removeExpiredKeyTask() {
-        ScheduledExecutorService scheduledExecutorService = Executors.newSingleThreadScheduledExecutor();
-        scheduledExecutorService.scheduleAtFixedRate(() -> {
-            DATA_MAP.entrySet().removeIf(entry -> entry.getValue().getTimeout() != AuthConstant.NEVER_EXPIRE &&
+        WeakReference<CacheMap<K, V>> cacheMapReference = new WeakReference<>(this);
+        ScheduledFuture<?>[] futureHolder = new ScheduledFuture<?>[1];
+        futureHolder[0] = EXPIRE_CHECK_EXECUTOR.scheduleAtFixedRate(() -> {
+            CacheMap<K, V> cacheMap = cacheMapReference.get();
+            if (cacheMap == null) {
+                futureHolder[0].cancel(false);
+                return;
+            }
+            cacheMap.DATA_MAP.entrySet().removeIf(entry -> entry.getValue().getTimeout() != AuthConstant.NEVER_EXPIRE &&
                     entry.getValue().getTimeout() < System.currentTimeMillis());
         }, expireCheckCycle, expireCheckCycle, TimeUnit.MILLISECONDS);
     }

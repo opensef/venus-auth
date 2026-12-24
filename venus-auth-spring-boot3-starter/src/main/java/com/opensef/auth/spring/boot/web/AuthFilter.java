@@ -29,22 +29,20 @@ public class AuthFilter implements Filter {
 
         // 将request、response加入线程变量中
         AuthContextHolder.put(new AuthContext(httpServletRequest, httpServletResponse));
-
-        if (!isExcludeUrl(httpServletRequest.getRequestURI())) {
-            if (!AuthUtil.isLogin()) {
-                // 将错误信息交给spring处理
-                httpServletResponse.sendError(401, "认证失败");
-                // 使用上面一种方式即可，下面这种方式返回必须在@ControllerAdvice中处理，这里仅做记录
-                // HandlerExceptionResolver handlerExceptionResolver = AuthApplicationContext.getBean("handlerExceptionResolver", HandlerExceptionResolver.class);
-                // handlerExceptionResolver.resolveException(httpServletRequest, httpServletResponse, null, new NoAuthenticationException("认证失败"));
-
-                return;
+        try {
+            if (!isExcludeUrl(httpServletRequest.getRequestURI())) {
+                if (!AuthUtil.isLogin()) {
+                    // 将错误信息交给spring处理
+                    httpServletResponse.sendError(401, "认证失败");
+                    return;
+                }
+                // 更新token和session的过期时间
+                AuthUtil.updateTokenAndSessionTimeout();
             }
-            // 更新token和session的过期时间
-            AuthUtil.updateTokenAndSessionTimeout();
+            chain.doFilter(request, response);
+        } finally {
+            AuthContextHolder.clear();
         }
-
-        chain.doFilter(request, response);
     }
 
     private boolean isExcludeUrl(String currentUri) {

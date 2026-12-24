@@ -87,12 +87,15 @@ public class AuthManager {
         } else {
             timeoutMillis = expireTime(timeout);
         }
+        long tokenExpireTime = timeoutMillis == AuthConstant.NEVER_EXPIRE
+                ? AuthConstant.NEVER_EXPIRE
+                : createdTime + timeoutMillis;
 
         // 创建token
         String token = tokenHandler.createToken();
 
         // 保存token
-        cache.put(genTokenKey(token), new AuthTokenValue(loginId, timeout, createdTime, createdTime + timeoutMillis, addInfo), timeoutMillis);
+        cache.put(genTokenKey(token), new AuthTokenValue(loginId, timeout, createdTime, tokenExpireTime, addInfo), timeoutMillis);
 
         AuthToken authToken = new AuthToken(token, createdTime, addInfo);
 
@@ -135,8 +138,7 @@ public class AuthManager {
         }
 
         // 删除session
-        cache.remove(genSessionKey(loginId));
-        // cache.remove(authSession.getSessionId());
+        cache.remove(authSession.getSessionId());
 
         // 根据 loginId 退出，删除全部 Token
         if (authSession.getTokenList() != null && !authSession.getTokenList().isEmpty()) {
@@ -167,13 +169,18 @@ public class AuthManager {
             return;
         }
 
-        // 判断session是否存在多个token，如果存在多个，删除token列表中对应的值，更新session；如果只有一个token，则删除session
-        if ((authSession.getTokenList() == null || authSession.getTokenList().isEmpty()) || authSession.getTokenList().size() == 1) {
+        // 从session的token列表中移除当前token；如果还有其它token则更新session，否则删除session
+        List<String> tokenList = authSession.getTokenList();
+        if (tokenList != null) {
+            tokenList.remove(token);
+        }
+        if (tokenList == null || tokenList.isEmpty()) {
             cache.remove(authSession.getSessionId());
         } else {
-            authSession.getTokenList().remove(token);
-            long expire = cache.getExpire(authSession.getSessionId());
-            cache.put(authSession.getSessionId(), authSession, expire);
+            Long expire = cache.getExpire(authSession.getSessionId());
+            if (expire != null && expire != AuthConstant.EXPIRED_DATA_NOT_EXIST) {
+                cache.put(authSession.getSessionId(), authSession, expire);
+            }
         }
     }
 
@@ -256,6 +263,9 @@ public class AuthManager {
         }
 
         Long expire = cache.getExpire(authSession.getSessionId());
+        if (expire == null || expire == AuthConstant.EXPIRED_DATA_NOT_EXIST) {
+            return;
+        }
 
         authSession.setData(data);
         cache.put(authSession.getSessionId(), authSession, expire);
@@ -274,6 +284,9 @@ public class AuthManager {
         }
 
         Long expire = cache.getExpire(authSession.getSessionId());
+        if (expire == null || expire == AuthConstant.EXPIRED_DATA_NOT_EXIST) {
+            return;
+        }
 
         authSession.setData(data);
         cache.put(authSession.getSessionId(), authSession, expire);
@@ -322,7 +335,14 @@ public class AuthManager {
             return;
         }
         AuthTokenValue tokenValue = getTokenValue(token);
-        if (tokenValue == null || tokenValue.getTimeout() == null
+        if (tokenValue == null) {
+            return;
+        }
+        renewIfNeeded(token, tokenValue);
+    }
+
+    private void renewIfNeeded(String token, AuthTokenValue tokenValue) {
+        if (tokenValue.getTimeout() == null
                 || Objects.equals(tokenValue.getTimeout(), AuthConstant.NEVER_EXPIRE)) {
             return;
         }
@@ -408,7 +428,7 @@ public class AuthManager {
      */
     public boolean isHasRole(String role) {
         AuthTokenValue tokenValue = getTokenValue();
-        return isHasRole(tokenValue.getLoginId(), role);
+        return tokenValue != null && isHasRole(tokenValue.getLoginId(), role);
     }
 
     /**
@@ -431,7 +451,7 @@ public class AuthManager {
      */
     public boolean isHasRoleAnd(List<String> roles) {
         AuthTokenValue tokenValue = getTokenValue();
-        return isHasRoleAnd(tokenValue.getLoginId(), roles);
+        return tokenValue != null && isHasRoleAnd(tokenValue.getLoginId(), roles);
     }
 
     /**
@@ -443,7 +463,7 @@ public class AuthManager {
      */
     public boolean isHasRoleAnd(String loginId, List<String> roles) {
         List<String> ownedRoles = permissionHandler.getRoles(loginId);
-        if (ownedRoles == null) {
+        if (ownedRoles == null || roles == null) {
             return false;
         }
         for (String role : roles) {
@@ -462,7 +482,7 @@ public class AuthManager {
      */
     public boolean isHasRoleOr(List<String> roles) {
         AuthTokenValue tokenValue = getTokenValue();
-        return isHasRoleOr(tokenValue.getLoginId(), roles);
+        return tokenValue != null && isHasRoleOr(tokenValue.getLoginId(), roles);
     }
 
     /**
@@ -474,7 +494,7 @@ public class AuthManager {
      */
     public boolean isHasRoleOr(String loginId, List<String> roles) {
         List<String> ownedRoles = permissionHandler.getRoles(loginId);
-        if (ownedRoles == null) {
+        if (ownedRoles == null || roles == null) {
             return false;
         }
         for (String role : roles) {
@@ -493,7 +513,7 @@ public class AuthManager {
      */
     public boolean isHasPermission(String permission) {
         AuthTokenValue tokenValue = getTokenValue();
-        return isHasPermission(tokenValue.getLoginId(), permission);
+        return tokenValue != null && isHasPermission(tokenValue.getLoginId(), permission);
     }
 
     /**
@@ -516,7 +536,7 @@ public class AuthManager {
      */
     public boolean isHasPermissionAnd(List<String> permissions) {
         AuthTokenValue tokenValue = getTokenValue();
-        return isHasPermissionAnd(tokenValue.getLoginId(), permissions);
+        return tokenValue != null && isHasPermissionAnd(tokenValue.getLoginId(), permissions);
     }
 
     /**
@@ -528,7 +548,7 @@ public class AuthManager {
      */
     public boolean isHasPermissionAnd(String loginId, List<String> permissions) {
         List<String> ownedPermissions = permissionHandler.getPermissions(loginId);
-        if (ownedPermissions == null) {
+        if (ownedPermissions == null || permissions == null) {
             return false;
         }
         for (String permission : permissions) {
@@ -547,7 +567,7 @@ public class AuthManager {
      */
     public boolean isHasPermissionOr(List<String> permissions) {
         AuthTokenValue tokenValue = getTokenValue();
-        return isHasPermissionOr(tokenValue.getLoginId(), permissions);
+        return tokenValue != null && isHasPermissionOr(tokenValue.getLoginId(), permissions);
     }
 
     /**
@@ -559,7 +579,7 @@ public class AuthManager {
      */
     public boolean isHasPermissionOr(String loginId, List<String> permissions) {
         List<String> ownedPermissions = permissionHandler.getPermissions(loginId);
-        if (ownedPermissions == null) {
+        if (ownedPermissions == null || permissions == null) {
             return false;
         }
         for (String permission : permissions) {
