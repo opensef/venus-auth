@@ -16,8 +16,29 @@ import com.opensef.auth.session.AuthSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class AuthManager {
+
+    /**
+     * 自动续期窗口比例分母：续期窗口默认为总有效期的 1/6
+     */
+    private static final long RENEW_WINDOW_DIVISOR = 6L;
+
+    /**
+     * 自动续期窗口下限（毫秒）：5分钟
+     */
+    private static final long MIN_RENEW_WINDOW_MILLIS = 5 * 60 * 1000L;
+
+    /**
+     * 自动续期窗口上限（毫秒）：1小时
+     */
+    private static final long MAX_RENEW_WINDOW_MILLIS = 60 * 60 * 1000L;
+
+    /**
+     * 续期窗口安全比例分母：窗口最大不超过总有效期的 1/3，避免短有效期时退化为每次请求都续期
+     */
+    private static final long SAFE_RENEW_WINDOW_DIVISOR = 3L;
 
     private TokenHandler tokenHandler;
 
@@ -272,32 +293,81 @@ public class AuthManager {
     }
 
     /**
-     * 更新token和session的过期时间
+     * 更新token和session的过期时间<br/>
+     * 将token和session的剩余有效期重设为timeout毫秒，不修改token创建时配置的有效期
      *
      * @param token   token
      * @param loginId 登录唯一标识
-     * @param timeout 过期时间（毫秒）
+     * @param timeout 新的剩余过期时间（毫秒），-1表示永不过期
      */
     public void updateTokenAndSessionTimeout(String token, String loginId, long timeout) {
-        cache.expire(genTokenKey(token), timeout);
-        cache.expire(genSessionKey(loginId), timeout);
+        if (token == null || loginId == null || timeout == 0 || timeout < AuthConstant.NEVER_EXPIRE) {
+            return;
+        }
+        AuthTokenValue tokenValue = getTokenValue(token);
+        if (tokenValue == null || !loginId.equals(tokenValue.getLoginId())) {
+            return;
+        }
+        renew(token, tokenValue, timeout);
     }
 
     /**
-     * 更新token和session的过期时间
+     * 更新token和session的过期时间<br/>
+     * 续期窗口根据token自身有效期自动计算：默认为有效期的1/6，并限制在5分钟到1小时之间，
+     * 同时不超过有效期的1/3；仅当剩余有效期不足该窗口时才续期
      */
     public void updateTokenAndSessionTimeout() {
-        if (authConfig.getTimeout() == -1) {
-            return;
-        }
         String token = tokenAnalysisHandler.getToken();
-        AuthTokenValue tokenValue = getTokenValue(token);
-
-        // 如果当前时间距离 Token 过期时间大于5分钟，则不执行更新（减轻缓存压力，提高性能）
-        if (System.currentTimeMillis() - tokenValue.getExpireTime() > 300000) {
+        if (token == null) {
             return;
         }
-        updateTokenAndSessionTimeout(token, tokenValue.getLoginId(), expireTime(tokenValue.getTimeout()));
+        AuthTokenValue tokenValue = getTokenValue(token);
+        if (tokenValue == null || tokenValue.getTimeout() == null
+                || Objects.equals(tokenValue.getTimeout(), AuthConstant.NEVER_EXPIRE)) {
+            return;
+        }
+
+        long remainExpire = tokenValue.getExpireTime() - System.currentTimeMillis();
+        long timeoutMillis = expireTime(tokenValue.getTimeout());
+        long renewWindow = calculateRenewWindow(timeoutMillis);
+        if (timeoutMillis <= 0 || remainExpire < 0 || remainExpire > renewWindow) {
+            return;
+        }
+        renew(token, tokenValue, timeoutMillis);
+    }
+
+    /**
+     * 续期，统一维护缓存TTL和tokenValue中的过期时间
+     *
+     * @param token         token
+     * @param tokenValue    token信息
+     * @param timeoutMillis 新的剩余过期时间（毫秒），-1表示永不过期
+     */
+    private void renew(String token, AuthTokenValue tokenValue, long timeoutMillis) {
+        long expireTime = timeoutMillis == AuthConstant.NEVER_EXPIRE
+                ? AuthConstant.NEVER_EXPIRE
+                : System.currentTimeMillis() + timeoutMillis;
+        tokenValue.setExpireTime(expireTime);
+        cache.put(genTokenKey(token), tokenValue, timeoutMillis);
+        cache.expire(genSessionKey(tokenValue.getLoginId()), timeoutMillis);
+    }
+
+    /**
+     * 计算自动续期窗口（毫秒）<br/>
+     * 规则：窗口 = 有效期 / 6，最小5分钟，最大1小时；为避免短有效期时每次请求都续期，
+     * 窗口最多不超过有效期的1/3（有效期不足15分钟时实际窗口会小于5分钟）
+     *
+     * @param timeoutMillis token总有效期（毫秒）
+     * @return 续期窗口（毫秒）
+     */
+    private long calculateRenewWindow(long timeoutMillis) {
+        if (timeoutMillis <= 0) {
+            return 0;
+        }
+        long renewWindow = timeoutMillis / RENEW_WINDOW_DIVISOR;
+        renewWindow = Math.max(renewWindow, MIN_RENEW_WINDOW_MILLIS);
+        renewWindow = Math.min(renewWindow, MAX_RENEW_WINDOW_MILLIS);
+        return Math.min(renewWindow, timeoutMillis / SAFE_RENEW_WINDOW_DIVISOR);
     }
 
     /**
