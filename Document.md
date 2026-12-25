@@ -22,8 +22,8 @@ System.out.println(authToken.getToken());
 
 ## 环境要求
 
-- 本项目基于JDK11构建，请使用JDK11及以上版本
-- 推荐使用springboot 2.7以上版本
+- 本项目基于JDK21构建，请使用JDK21及以上版本
+- 基于 Spring Boot 3.2.1 构建，推荐使用 Spring Boot 3.x 及以上版本
 
 ## 安装及配置
 
@@ -41,7 +41,7 @@ System.out.println(authToken.getToken());
 
 接下来通过一个demo，来演示venus-auth的基本使用方式。
 
-> 本示例使用springboot3版本
+> 本示例使用 Spring Boot 3.x 版本
 
 <div style="font-size:16pt; font-weight:bold; ">1、新建一个springboot工程，添加pom依赖</div>
 
@@ -71,7 +71,7 @@ System.out.println(authToken.getToken());
 
 ```yaml
 auth:
-  # token名称，用于从Header或URL中解析token
+  # token名称，用于从Header或URL中解析token，默认值为 Authorization
   token-name: Authorization
   # token过期时间（单位：秒）
   timeout: 1800
