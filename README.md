@@ -19,7 +19,7 @@ VenusAuth是一个轻量级的权限框架，实现执行身份认证、授权�
 
 <dependency>
     <groupId>com.opensef</groupId>
-    <artifactId>venus-auth-spring-boot3-starter</artifactId>
+    <artifactId>venus-auth-spring-boot-starter</artifactId>
     <version>${venus-auth.version}</version>
 </dependency>
 ```

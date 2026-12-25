@@ -110,10 +110,14 @@ public class AuthManager {
             tokenList.add(token);
             authSession.setTokenList(tokenList);
         } else {
+            if (authSession.getTokenList() == null) {
+                authSession.setTokenList(new ArrayList<>());
+            }
             authSession.getTokenList().add(token);
         }
 
-        cache.put(authSession.getSessionId(), authSession, timeoutMillis);
+        // 清理已过期token，并按所有有效token中最大的剩余有效期更新session过期时间
+        refreshSession(authSession, token, timeoutMillis);
 
         return authToken;
     }
@@ -169,19 +173,12 @@ public class AuthManager {
             return;
         }
 
-        // 从session的token列表中移除当前token；如果还有其它token则更新session，否则删除session
+        // 从session的token列表中移除当前token，并按剩余有效token重新计算session过期时间
         List<String> tokenList = authSession.getTokenList();
         if (tokenList != null) {
             tokenList.remove(token);
         }
-        if (tokenList == null || tokenList.isEmpty()) {
-            cache.remove(authSession.getSessionId());
-        } else {
-            Long expire = cache.getExpire(authSession.getSessionId());
-            if (expire != null && expire != AuthConstant.EXPIRED_DATA_NOT_EXIST) {
-                cache.put(authSession.getSessionId(), authSession, expire);
-            }
-        }
+        refreshSession(authSession, null, AuthConstant.EXPIRED_DATA_NOT_EXIST);
     }
 
     /**
@@ -322,6 +319,10 @@ public class AuthManager {
             return;
         }
         renew(token, tokenValue, timeout);
+        AuthSession authSession = getSession(loginId);
+        if (authSession != null) {
+            refreshSession(authSession, token, timeout);
+        }
     }
 
     /**
@@ -341,6 +342,33 @@ public class AuthManager {
         renewIfNeeded(token, tokenValue);
     }
 
+    /**
+     * 校验登录并触发自动续期，只读取一次token缓存
+     *
+     * @return true:已登录，false:未登录或token已过期
+     */
+    public boolean checkLoginAndUpdateTimeout() {
+        String token = tokenAnalysisHandler.getToken();
+        if (token == null) {
+            return false;
+        }
+        AuthTokenValue tokenValue = getTokenValue(token);
+        if (tokenValue == null) {
+            return false;
+        }
+
+        Long timeout = tokenValue.getTimeout();
+        Long expireTime = tokenValue.getExpireTime();
+        boolean neverExpire = Objects.equals(timeout, AuthConstant.NEVER_EXPIRE)
+                || Objects.equals(expireTime, AuthConstant.NEVER_EXPIRE);
+        if (!neverExpire && (expireTime == null || expireTime <= System.currentTimeMillis())) {
+            return false;
+        }
+
+        renewIfNeeded(token, tokenValue);
+        return true;
+    }
+
     private void renewIfNeeded(String token, AuthTokenValue tokenValue) {
         if (tokenValue.getTimeout() == null
                 || Objects.equals(tokenValue.getTimeout(), AuthConstant.NEVER_EXPIRE)) {
@@ -354,10 +382,11 @@ public class AuthManager {
             return;
         }
         renew(token, tokenValue, timeoutMillis);
+        extendSessionExpire(tokenValue.getLoginId(), timeoutMillis);
     }
 
     /**
-     * 续期，统一维护缓存TTL和tokenValue中的过期时间
+     * 续期token，统一维护缓存TTL和tokenValue中的过期时间
      *
      * @param token         token
      * @param tokenValue    token信息
@@ -369,7 +398,78 @@ public class AuthManager {
                 : System.currentTimeMillis() + timeoutMillis;
         tokenValue.setExpireTime(expireTime);
         cache.put(genTokenKey(token), tokenValue, timeoutMillis);
-        cache.expire(genSessionKey(tokenValue.getLoginId()), timeoutMillis);
+    }
+
+    /**
+     * 清理session中的过期token，并按所有有效token的最大剩余有效期更新session TTL<br/>
+     * 如果session中没有有效token，则删除session
+     *
+     * @param authSession      session信息
+     * @param knownToken       已知剩余有效期的token，可为null
+     * @param knownTokenExpire 已知token的剩余有效期（毫秒），-1表示永不过期
+     */
+    private void refreshSession(AuthSession authSession, String knownToken, long knownTokenExpire) {
+        if (authSession == null) {
+            return;
+        }
+        List<String> tokenList = authSession.getTokenList();
+        if (tokenList == null || tokenList.isEmpty()) {
+            cache.remove(authSession.getSessionId());
+            return;
+        }
+
+        List<String> validTokens = new ArrayList<>();
+        boolean neverExpire = false;
+        long maxExpire = AuthConstant.EXPIRED_DATA_NOT_EXIST;
+        for (String item : tokenList) {
+            long expire;
+            if (knownToken != null && knownToken.equals(item)) {
+                expire = knownTokenExpire;
+            } else {
+                Long value = cache.getExpire(genTokenKey(item));
+                if (value == null || value == AuthConstant.EXPIRED_DATA_NOT_EXIST) {
+                    continue;
+                }
+                expire = value;
+            }
+            if (expire == AuthConstant.EXPIRED_DATA_NOT_EXIST) {
+                continue;
+            }
+            validTokens.add(item);
+            if (expire == AuthConstant.NEVER_EXPIRE) {
+                neverExpire = true;
+            } else if (expire > maxExpire) {
+                maxExpire = expire;
+            }
+        }
+
+        if (validTokens.isEmpty()) {
+            cache.remove(authSession.getSessionId());
+            return;
+        }
+
+        authSession.setTokenList(validTokens);
+        long sessionTimeout = neverExpire ? AuthConstant.NEVER_EXPIRE : maxExpire;
+        cache.put(authSession.getSessionId(), authSession, sessionTimeout);
+    }
+
+    /**
+     * 延长session过期时间，保证session TTL不小于当前token的TTL，但不缩短已有session的有效期
+     */
+    private void extendSessionExpire(String loginId, long timeoutMillis) {
+        String sessionKey = genSessionKey(loginId);
+        if (timeoutMillis == AuthConstant.NEVER_EXPIRE) {
+            cache.expire(sessionKey, AuthConstant.NEVER_EXPIRE);
+            return;
+        }
+        Long currentExpire = cache.getExpire(sessionKey);
+        if (currentExpire == null
+                || currentExpire == AuthConstant.EXPIRED_DATA_NOT_EXIST
+                || currentExpire == AuthConstant.NEVER_EXPIRE
+                || currentExpire >= timeoutMillis) {
+            return;
+        }
+        cache.expire(sessionKey, timeoutMillis);
     }
 
     /**

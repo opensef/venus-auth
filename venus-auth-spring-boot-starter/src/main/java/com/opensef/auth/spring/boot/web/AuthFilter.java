@@ -1,10 +1,10 @@
 package com.opensef.auth.spring.boot.web;
 
 import com.opensef.auth.AuthUtil;
+import jakarta.servlet.*;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
-import javax.servlet.*;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -31,13 +31,11 @@ public class AuthFilter implements Filter {
         AuthContextHolder.put(new AuthContext(httpServletRequest, httpServletResponse));
         try {
             if (!isExcludeUrl(httpServletRequest.getRequestURI())) {
-                if (!AuthUtil.isLogin()) {
+                if (!AuthUtil.checkLoginAndUpdateTimeout()) {
                     // 将错误信息交给spring处理
                     httpServletResponse.sendError(401, "认证失败");
                     return;
                 }
-                // 更新token和session的过期时间
-                AuthUtil.updateTokenAndSessionTimeout();
             }
             chain.doFilter(request, response);
         } finally {

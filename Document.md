@@ -32,7 +32,7 @@ System.out.println(authToken.getToken());
 ```xml
 <dependency>
     <groupId>com.opensef</groupId>
-    <artifactId>venus-auth-spring-boot3-starter</artifactId>
+    <artifactId>venus-auth-spring-boot-starter</artifactId>
     <version>${venus-auth.version}</version>
 </dependency>
 ```
@@ -54,7 +54,7 @@ System.out.println(authToken.getToken());
     </dependency>
     <dependency>
     <groupId>com.opensef</groupId>
-        <artifactId>venus-auth-spring-boot3-starter</artifactId>
+        <artifactId>venus-auth-spring-boot-starter</artifactId>
         <version>${venus-auth.version}</version>
     </dependency>
     <dependency>

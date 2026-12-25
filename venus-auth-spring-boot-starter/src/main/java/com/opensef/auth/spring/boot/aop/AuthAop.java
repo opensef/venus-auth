@@ -39,6 +39,7 @@ public class AuthAop {
                 authStrategy.checkAuth(annotation, authManager);
             }
         }
+        // 再扫描方法上的注解
         for (Annotation annotation : method.getAnnotations()) {
             AuthStrategy authStrategy = authStrategyFactory.get(annotation);
             if (null != authStrategy) {

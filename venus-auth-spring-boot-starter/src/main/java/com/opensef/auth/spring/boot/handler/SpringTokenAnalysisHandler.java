@@ -4,8 +4,7 @@ import com.opensef.auth.authc.TokenAnalysisHandler;
 import com.opensef.auth.spring.boot.web.AuthApplicationContext;
 import com.opensef.auth.spring.boot.web.AuthContext;
 import com.opensef.auth.spring.boot.web.AuthContextHolder;
-
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 
 public class SpringTokenAnalysisHandler implements TokenAnalysisHandler {
 

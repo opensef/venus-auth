@@ -9,6 +9,11 @@ import java.util.Objects;
 public class AuthProperties {
 
     /**
+     * 默认token名称
+     */
+    public static final String DEFAULT_TOKEN_NAME = "Authorization";
+
+    /**
      * 默认过期时间（秒），30分钟
      */
     public static final long DEFAULT_TIMEOUT = 1800L;
@@ -31,7 +36,7 @@ public class AuthProperties {
     /**
      * token名称，系统根据此名称从请求头和URL中获取token值
      */
-    private String tokenName;
+    private String tokenName = DEFAULT_TOKEN_NAME;
 
     /**
      * 过期时间（秒），-1为用不过期
@@ -59,7 +64,7 @@ public class AuthProperties {
     }
 
     public void setTokenName(String tokenName) {
-        this.tokenName = tokenName;
+        this.tokenName = tokenName == null || tokenName.isBlank() ? DEFAULT_TOKEN_NAME : tokenName;
     }
 
     public Long getTimeout() {

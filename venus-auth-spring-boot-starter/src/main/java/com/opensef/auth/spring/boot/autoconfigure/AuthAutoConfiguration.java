@@ -37,6 +37,7 @@ public class AuthAutoConfiguration {
     @Autowired(required = false)
     private Cache<?, ?> cache;
 
+    @Autowired(required = false)
     private AuthProperties authProperties;
 
     private AuthManager authManager;
@@ -45,13 +46,6 @@ public class AuthAutoConfiguration {
     public AuthApplicationContext venusAuthApplicationContext() {
         return new AuthApplicationContext();
     }
-
-    @Bean
-    public AuthProperties authProperties() {
-        this.authProperties = new AuthProperties();
-        return this.authProperties;
-    }
-
 
     public void init() {
         if (this.tokenHandler == null) {

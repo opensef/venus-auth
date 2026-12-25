@@ -179,6 +179,15 @@ public class AuthUtil {
     }
 
     /**
+     * 校验登录并触发自动续期，只读取一次token缓存
+     *
+     * @return true:已登录，false:未登录或token已过期
+     */
+    public static boolean checkLoginAndUpdateTimeout() {
+        return authManager.checkLoginAndUpdateTimeout();
+    }
+
+    /**
      * 是否通过认证<br/>
      * 自动从Header或URL中获取token值，根据token做判断
      *
